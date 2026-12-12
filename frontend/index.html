@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Semantic Plagiarism Checker</title>
+  <meta name="description" content="Compare two documents by meaning with Sentence-BERT and get a plain-language plagiarism report.">
+  <!-- Content-Security-Policy: only our own files; the page may call the API on localhost (any port).
+       If you host the backend elsewhere, add its address to connect-src. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' http://127.0.0.1:* http://localhost:*; img-src 'self' data:; object-src 'none'; base-uri 'none'">
+  <link rel="stylesheet" href="css/style.css">
+  <script src="js/config.js"></script>
+  <script src="js/app.js" defer></script>
+</head>
+<body>
+  <!-- thin progress bar that fills as you scroll -->
+  <div class="scroll-progress" id="scroll-progress" aria-hidden="true"></div>
+
+  <!-- ============ HERO: animated purple banner ============ -->
+  <header class="hero">
+    <div class="blob blob-1"></div>
+    <div class="blob blob-2"></div>
+    <div class="blob blob-3"></div>
+    <div class="particles" id="particles" aria-hidden="true"></div>
+    <div class="hero-inner">
+      <span class="pill">AI · Sentence-BERT · Cosine similarity</span>
+      <h1>Semantic <span class="shimmer">Plagiarism</span> Checker</h1>
+      <p>Upload two documents. We compare their <strong>meaning</strong>, not just their words, and give you
+         a clear report with a plagiarism percentage.</p>
+      <a class="btn light" id="start" href="#upload">Start checking</a>
+    </div>
+    <svg class="wave" viewBox="0 0 1440 80" preserveAspectRatio="none" aria-hidden="true">
+      <path d="M0,40 C240,90 480,0 720,30 C960,60 1200,10 1440,40 L1440,80 L0,80 Z"></path>
+    </svg>
+  </header>
+
+  <main class="container" id="app" hidden>
+
+    <!-- Reminder that similarity is not proof -->
+    <aside class="note reveal" id="disclaimer" role="note"></aside>
+
+    <!-- ============ STEP 1: upload ============ -->
+    <section id="upload" class="card reveal" aria-labelledby="upload-title">
+      <h2 id="upload-title"><span class="step-no">1</span> Upload your documents</h2>
+      <p class="muted" id="types-line">Supported file types are loading…</p>
+
+      <div class="drops">
+        <!-- Each drop zone: drag a file in, or click / press Enter to browse -->
+        <div class="drop" id="drop-original" data-role="original" tabindex="0" role="button"
+             aria-label="Choose the original document">
+          <input type="file" id="file-original" hidden>
+          <div class="drop-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M12 16V4m0 0l-4 4m4-4l4 4M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3"/></svg>
+          </div>
+          <h3>Original document</h3>
+          <p class="hint">Drag &amp; drop here, or click to browse</p>
+          <div class="chip" hidden>
+            <span class="chip-ext"></span>
+            <span class="chip-name"></span>
+            <span class="chip-size"></span>
+            <button type="button" class="chip-x" aria-label="Remove original document">×</button>
+          </div>
+        </div>
+
+        <div class="drop" id="drop-suspect" data-role="suspect" tabindex="0" role="button"
+             aria-label="Choose the suspected document">
+          <input type="file" id="file-suspect" hidden>
+          <div class="drop-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M12 16V4m0 0l-4 4m4-4l4 4M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3"/></svg>
+          </div>
+          <h3>Suspected document</h3>
+          <p class="hint">Drag &amp; drop here, or click to browse</p>
+          <div class="chip" hidden>
+            <span class="chip-ext"></span>
+            <span class="chip-name"></span>
+            <span class="chip-size"></span>
+            <button type="button" class="chip-x" aria-label="Remove suspected document">×</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Advanced settings (collapsed by default; the defaults suit most documents) -->
+      <details class="settings">
+        <summary>Advanced settings</summary>
+        <div class="settings-grid">
+          <label>Paraphrase threshold <output id="o-paraphrase"></output>
+            <input type="range" id="s-paraphrase" min="0.5" max="1" step="0.01"></label>
+          <label>Similar-meaning threshold <output id="o-similar"></output>
+            <input type="range" id="s-similar" min="0.3" max="1" step="0.01"></label>
+          <label>Passage threshold <output id="o-passage"></output>
+            <input type="range" id="s-passage" min="0.3" max="1" step="0.01"></label>
+          <label>Passage size (sentences) <output id="o-window"></output>
+            <input type="range" id="s-window" min="0" max="8" step="1"></label>
+          <label>Ignore sentences shorter than (words) <output id="o-minwords"></output>
+            <input type="range" id="s-minwords" min="1" max="20" step="1"></label>
+          <label>"Plagiarized" at or above (%) <output id="o-plag"></output>
+            <input type="range" id="s-plag" min="5" max="100" step="1"></label>
+          <label>"Possibly plagiarized" at or above (%) <output id="o-review"></output>
+            <input type="range" id="s-review" min="1" max="99" step="1"></label>
+        </div>
+        <p class="muted small">These are adjustable judgement calls, not an academic or legal standard.
+          <button type="button" class="link" id="reset-settings">Reset to defaults</button></p>
+      </details>
+
+      <div class="actions">
+        <button type="button" class="btn primary big" id="compare" disabled>
+          <span class="btn-label">Compare documents</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- ============ STEP 2: results (filled in by app.js) ============ -->
+    <section id="results" hidden aria-live="polite">
+      <div class="results-head reveal">
+        <div>
+          <h2><span class="step-no">2</span> Comparison results</h2>
+          <p class="muted" id="res-names"></p>
+        </div>
+        <button type="button" class="btn ghost" id="new-compare">New comparison</button>
+      </div>
+
+      <div class="metrics" id="metrics"></div>
+
+      <div class="card reveal">
+        <div class="tabs" role="tablist" aria-label="Result views">
+          <button role="tab" class="tab active" aria-selected="true" data-tab="summary">Summary</button>
+          <button role="tab" class="tab" aria-selected="false" data-tab="sentences">Matching sentences</button>
+          <button role="tab" class="tab" aria-selected="false" data-tab="passages">Similar passages</button>
+          <button role="tab" class="tab" aria-selected="false" data-tab="help">How to read this</button>
+          <span class="tab-glider" aria-hidden="true"></span>
+        </div>
+
+        <div class="panel active" id="panel-summary" role="tabpanel">
+          <h3>In plain words</h3>
+          <div id="plain-summary"></div>
+          <div class="breakdown">
+            <h4>Suspected sentences by type</h4>
+            <div class="stack" id="stack-bar"></div>
+            <ul class="legend" id="legend"></ul>
+          </div>
+        </div>
+
+        <div class="panel" id="panel-sentences" role="tabpanel" hidden>
+          <div class="toolbar">
+            <div class="filters" id="filters" role="group" aria-label="Show sentence types"></div>
+            <input type="search" id="search" placeholder="Search sentences…" aria-label="Search sentences">
+            <select id="sort" aria-label="Sort sentences">
+              <option value="order">Order in suspected document</option>
+              <option value="score">Highest score first</option>
+            </select>
+          </div>
+          <p class="muted small" id="shown-count"></p>
+          <div id="match-list"></div>
+          <button type="button" class="btn ghost" id="more" hidden>Show more</button>
+        </div>
+
+        <div class="panel" id="panel-passages" role="tabpanel" hidden>
+          <div id="passage-list"></div>
+        </div>
+
+        <div class="panel" id="panel-help" role="tabpanel" hidden>
+          <dl id="glossary"></dl>
+        </div>
+      </div>
+
+      <!-- ============ FINAL RESULT: the end of the page ============ -->
+      <div class="final reveal" id="final">
+        <div class="final-head">FINAL RESULT</div>
+        <div class="final-body">
+          <div class="ring-wrap">
+            <svg class="ring" viewBox="0 0 180 180" aria-hidden="true">
+              <circle class="ring-bg" cx="90" cy="90" r="76"></circle>
+              <circle class="ring-fg" id="ring-fg" cx="90" cy="90" r="76"></circle>
+            </svg>
+            <div class="ring-text"><b id="ring-num">0%</b><span>plagiarism</span></div>
+          </div>
+          <div class="final-text">
+            <div class="badge" id="badge"></div>
+            <p id="verdict-text"></p>
+            <h4>Suggested next steps</h4>
+            <ul id="next-steps"></ul>
+            <div class="note small" id="final-note"></div>
+          </div>
+        </div>
+        <div class="downloads">
+          <a class="btn primary" id="dl-pdf" download>Download PDF report</a>
+          <a class="btn ghost" id="dl-csv" download>Full report (CSV)</a>
+          <a class="btn ghost" id="dl-sent" download>Sentence matches (CSV)</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">Similarity scores are not proof of plagiarism. Always read the flagged text yourself.</footer>
+
+  <!-- Full-screen overlay shown while the server is working -->
+  <div class="loader" id="loader" hidden role="status" aria-live="assertive">
+    <div class="loader-card">
+      <div class="spinner" aria-hidden="true"><i></i><i></i><i></i></div>
+      <h3>Analysing your documents</h3>
+      <p>Reading the files, embedding sentences and measuring similarity.<span class="dots"><b>.</b><b>.</b><b>.</b></span></p>
+      <p class="muted small">The first run downloads the AI model (about 90 MB), so it can take a minute.</p>
+    </div>
+  </div>
+
+  <!-- Error / info messages slide in here -->
+  <div class="toast" id="toast" role="alert" hidden></div>
+</body>
+</html>

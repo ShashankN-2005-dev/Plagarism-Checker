@@ -1,0 +1,15 @@
+flask>=3.0
+python-docx>=1.1
+pypdf>=4.0
+python-pptx>=0.6.23
+striprtf>=0.0.26
+defusedxml>=0.7
+reportlab>=4.0
+matplotlib>=3.7
+sentence-transformers>=2.7
+numpy>=1.26
+pandas>=2.1
+nltk>=3.8
+
+# Optional production WSGI server for non-Vercel hosts
+gunicorn>=21.2
